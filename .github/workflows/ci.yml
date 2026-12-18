@@ -1,0 +1,11 @@
+name: Fork Hygiene CI
+on: [push, pull_request]
+jobs:
+  check-docs-and-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify required docs exist
+        run: test -f README.md && test -f UPSTREAM.md && test -f PATCHES.md && test -f CHANGELOG.md && test -f SECURITY.md && test -f LICENSE
+      - name: Syntax check benchmark script
+        run: python3 -m py_compile benchmarks/bench_cmp30hx.py
