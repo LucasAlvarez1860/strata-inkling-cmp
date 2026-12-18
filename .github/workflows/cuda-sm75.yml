@@ -1,0 +1,48 @@
+name: CUDA sm_75 Build & DP2A Check
+
+on:
+  push:
+    branches: [main, "feat/**", "audit/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-sm75:
+    name: Build sm_75 (DP2A=${{ matrix.dp2a }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        dp2a: ["ON", "OFF"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install CUDA toolkit & CMake
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build nvidia-cuda-toolkit
+
+      - name: Configure sm_75 (STRATA_CMP_DP2A=${{ matrix.dp2a }})
+        run: |
+          cmake -S engine -B build-sm75-${{ matrix.dp2a }} -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CUDA_ARCHITECTURES=75 \
+            -DSTRATA_INK_CUDA_ARCHS=75 \
+            -DSTRATA_CMP_DP2A=${{ matrix.dp2a }}
+
+      - name: Build strata_inkling_cuda
+        run: cmake --build build-sm75-${{ matrix.dp2a }} --target strata_inkling_cuda -j2
+
+      - name: Verify DP2A/DP4A SASS & equivalence test (compile-only in CI)
+        run: |
+          bash tests/dp2a/run.sh --compile-only
+          OBJ=$(find build-sm75-${{ matrix.dp2a }} -name 'itq_kernels.cu.o' | head -n 1)
+          if [ -n "$OBJ" ] && command -v cuobjdump >/dev/null 2>&1; then
+            N2A=$(cuobjdump -sass "$OBJ" | grep -c 'IDP\.2A' || true)
+            N4A=$(cuobjdump -sass "$OBJ" | grep -c 'IDP\.4A' || true)
+            echo "itq_kernels.cu.o (DP2A=${{ matrix.dp2a }}): IDP.2A=$N2A IDP.4A=$N4A"
+            if [ "${{ matrix.dp2a }}" = "ON" ] && [ "$N2A" -lt 1 ]; then
+              echo "FAIL: expected IDP.2A instructions when STRATA_CMP_DP2A=ON" >&2
+              exit 1
+            fi
+          fi
